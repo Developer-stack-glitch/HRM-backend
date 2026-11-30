@@ -417,7 +417,8 @@ const User = {
     },
 
     countByRole: async (role) => {
-        const [rows] = await pool.execute('SELECT COUNT(*) as total FROM users WHERE role = ?', [role]);
+        const normalizedRole = (role || '').toString().trim();
+        const [rows] = await pool.execute('SELECT COUNT(*) as total FROM users WHERE LOWER(TRIM(role)) = LOWER(?)', [normalizedRole]);
         return rows[0].total;
     }
 };

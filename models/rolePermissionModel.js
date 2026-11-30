@@ -45,8 +45,29 @@ const RolePermission = {
         }
     },
     
+    renameRole: async (oldRole, newRole) => {
+        const conn = await pool.getConnection();
+        try {
+            await conn.beginTransaction();
+            await conn.execute(
+                'UPDATE role_permissions SET role = ? WHERE LOWER(TRIM(role)) = LOWER(?)',
+                [newRole, oldRole]
+            );
+            await conn.execute(
+                'UPDATE users SET role = ? WHERE LOWER(TRIM(role)) = LOWER(?)',
+                [newRole, oldRole]
+            );
+            await conn.commit();
+        } catch (error) {
+            await conn.rollback();
+            throw error;
+        } finally {
+            conn.release();
+        }
+    },
+
     deleteRole: async (role) => {
-        await pool.execute('DELETE FROM role_permissions WHERE role = ?', [role]);
+        await pool.execute('DELETE FROM role_permissions WHERE LOWER(TRIM(role)) = LOWER(?)', [(role || '').trim()]);
     }
 };
 

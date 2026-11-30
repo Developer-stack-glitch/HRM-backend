@@ -76,9 +76,48 @@ const deleteRoleFull = asyncHandler(async (req, res) => {
     res.json({ message: 'Role deleted successfully' });
 });
 
+// @desc    Rename a custom role and update all mapped users
+// @route   PUT /api/role-permissions/:role
+// @access  Private/SuperAdmin
+const renameRole = asyncHandler(async (req, res) => {
+    const oldRole = (req.params.role || '').trim().toLowerCase();
+    const newRole = (req.body.role || req.body.newRole || '').trim().toLowerCase();
+
+    if (!oldRole || !newRole) {
+        res.status(400);
+        throw new Error('Existing role and new role name are required');
+    }
+
+    const coreRoles = ['superadmin', 'admin', 'employee'];
+    if (coreRoles.includes(oldRole)) {
+        res.status(400);
+        throw new Error('System roles (superadmin, admin, employee) cannot be renamed');
+    }
+    if (coreRoles.includes(newRole)) {
+        res.status(400);
+        throw new Error(`Cannot rename to reserved system role "${newRole}"`);
+    }
+
+    const allRoles = await RolePermission.getAllPermissions();
+    const existingOld = allRoles.find(r => r.role.toLowerCase().trim() === oldRole);
+    if (!existingOld) {
+        res.status(404);
+        throw new Error('Role not found');
+    }
+
+    if (oldRole !== newRole && allRoles.some(r => r.role.toLowerCase().trim() === newRole)) {
+        res.status(400);
+        throw new Error(`Role "${newRole}" already exists`);
+    }
+
+    await RolePermission.renameRole(oldRole, newRole);
+    res.json({ message: 'Role updated successfully across the database', role: newRole });
+});
+
 module.exports = {
     getAllRolePermissions,
     getRolePermissions,
     updateRolePermissions,
+    renameRole,
     deleteRoleFull,
 };

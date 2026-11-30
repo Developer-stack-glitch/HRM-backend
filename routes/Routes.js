@@ -97,12 +97,20 @@ router.get('/organization/companies/:id', protect, superAdminOnly, orgController
 router.post('/organization/companies/setup-database', protect, superAdminOnly, orgController.setupCompanyDatabase);
 router.post('/organization/branches', protect, adminOnly, orgController.createBranch);
 router.get('/organization/branches', protect, orgController.getBranches);
+router.put('/organization/branches/:id', protect, adminOnly, orgController.updateBranch);
+router.delete('/organization/branches/:id', protect, adminOnly, orgController.deleteBranch);
 router.post('/organization/designations', protect, adminOnly, orgController.createDesignation);
 router.get('/organization/designations', protect, orgController.getDesignations);
+router.put('/organization/designations/:id', protect, adminOnly, orgController.updateDesignation);
+router.delete('/organization/designations/:id', protect, adminOnly, orgController.deleteDesignation);
 router.post('/organization/shifts', protect, adminOnly, orgController.createShift);
 router.get('/organization/shifts', protect, orgController.getShifts);
+router.put('/organization/shifts/:id', protect, adminOnly, orgController.updateShift);
+router.delete('/organization/shifts/:id', protect, adminOnly, orgController.deleteShift);
 router.post('/organization/departments', protect, adminOnly, orgController.createDepartment);
 router.get('/organization/departments', protect, orgController.getDepartments);
+router.put('/organization/departments/:id', protect, adminOnly, orgController.updateDepartment);
+router.delete('/organization/departments/:id', protect, adminOnly, orgController.deleteDepartment);
 router.get('/organization/employment-types', protect, orgController.getEmploymentTypes);
 router.get('/organization/work-locations', protect, orgController.getWorkLocations);
 router.get('/organization/metadata', protect, orgController.getMetadata);
@@ -307,6 +315,7 @@ router.post('/salary-formulas/validate', protect, adminOnly, salaryFormulaContro
 // --- Role Permission Routes ---
 router.get('/role-permissions/', protect, adminOnly, rolePermissionController.getAllRolePermissions);
 router.post('/role-permissions/', protect, superAdminOnly, rolePermissionController.updateRolePermissions);
+router.put('/role-permissions/:role', protect, superAdminOnly, rolePermissionController.renameRole);
 router.get('/role-permissions/:role', protect, adminOnly, rolePermissionController.getRolePermissions);
 router.delete('/role-permissions/:role', protect, superAdminOnly, rolePermissionController.deleteRoleFull);
 

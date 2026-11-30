@@ -183,12 +183,65 @@ const createBranch = async (req, res) => {
     }
 };
 
+const deleteOrgEntity = async ({ id, label, getById, countUsers, deleteById, res }) => {
+    const record = await getById(id);
+    if (!record) {
+        return res.status(404).json({ message: `${label} not found` });
+    }
+
+    const userCount = await countUsers(id, record.name);
+    if (userCount > 0) {
+        return res.status(400).json({
+            message: `Cannot delete ${label.toLowerCase()} "${record.name}" because it is currently mapped to ${userCount} ${userCount === 1 ? 'user' : 'users'}. Please reassign the users or edit this ${label.toLowerCase()} instead.`,
+            userCount
+        });
+    }
+
+    await deleteById(id);
+    return res.status(200).json({ message: `${label} deleted successfully` });
+};
+
 const getBranches = async (req, res) => {
     try {
         const branches = await Organization.getAllBranches();
         res.status(200).json(branches);
     } catch (error) {
         res.status(500).json({ message: 'Error fetching branches', error: error.message });
+    }
+};
+
+const updateBranch = async (req, res) => {
+    try {
+        const { id } = req.params;
+        const { name } = req.body;
+        if (!name || !name.trim()) {
+            return res.status(400).json({ message: 'Branch name is required' });
+        }
+
+        const updated = await Organization.updateBranch(id, req.body);
+        if (!updated) {
+            return res.status(404).json({ message: 'Branch not found' });
+        }
+        res.status(200).json({ message: 'Branch updated successfully across the database', branch: updated });
+    } catch (error) {
+        console.error('Error in updateBranch:', error);
+        res.status(500).json({ message: 'Error updating branch', error: error.message });
+    }
+};
+
+const deleteBranch = async (req, res) => {
+    try {
+        await deleteOrgEntity({
+            id: req.params.id,
+            label: 'Branch',
+            getById: Organization.getBranchById,
+            countUsers: Organization.countUsersByBranch,
+            deleteById: Organization.deleteBranch,
+            res
+        });
+    } catch (error) {
+        console.error('Error in deleteBranch:', error);
+        res.status(500).json({ message: 'Error deleting branch', error: error.message });
     }
 };
 
@@ -233,6 +286,44 @@ const getDesignations = async (req, res) => {
     }
 };
 
+const updateDesignation = async (req, res) => {
+    try {
+        const { id } = req.params;
+        const { name, department_id } = req.body;
+        if (!name || !name.trim()) {
+            return res.status(400).json({ message: 'Designation name is required' });
+        }
+        if (!department_id) {
+            return res.status(400).json({ message: 'Department is required' });
+        }
+
+        const updated = await Organization.updateDesignation(id, req.body);
+        if (!updated) {
+            return res.status(404).json({ message: 'Designation not found' });
+        }
+        res.status(200).json({ message: 'Designation updated successfully across the database', designation: updated });
+    } catch (error) {
+        console.error('Error in updateDesignation:', error);
+        res.status(500).json({ message: 'Error updating designation', error: error.message });
+    }
+};
+
+const deleteDesignation = async (req, res) => {
+    try {
+        await deleteOrgEntity({
+            id: req.params.id,
+            label: 'Designation',
+            getById: Organization.getDesignationById,
+            countUsers: Organization.countUsersByDesignation,
+            deleteById: Organization.deleteDesignation,
+            res
+        });
+    } catch (error) {
+        console.error('Error in deleteDesignation:', error);
+        res.status(500).json({ message: 'Error deleting designation', error: error.message });
+    }
+};
+
 // Shift Controllers
 const createShift = async (req, res) => {
     try {
@@ -249,6 +340,41 @@ const getShifts = async (req, res) => {
         res.status(200).json(shifts);
     } catch (error) {
         res.status(500).json({ message: 'Error fetching shifts', error: error.message });
+    }
+};
+
+const updateShift = async (req, res) => {
+    try {
+        const { id } = req.params;
+        const { name, start_time, end_time } = req.body;
+        if (!name || !name.trim() || !start_time || !end_time) {
+            return res.status(400).json({ message: 'Shift name, start time, and end time are required' });
+        }
+
+        const updated = await Organization.updateShift(id, req.body);
+        if (!updated) {
+            return res.status(404).json({ message: 'Shift not found' });
+        }
+        res.status(200).json({ message: 'Shift updated successfully across the database', shift: updated });
+    } catch (error) {
+        console.error('Error in updateShift:', error);
+        res.status(500).json({ message: 'Error updating shift', error: error.message });
+    }
+};
+
+const deleteShift = async (req, res) => {
+    try {
+        await deleteOrgEntity({
+            id: req.params.id,
+            label: 'Shift',
+            getById: Organization.getShiftById,
+            countUsers: Organization.countUsersByShift,
+            deleteById: Organization.deleteShift,
+            res
+        });
+    } catch (error) {
+        console.error('Error in deleteShift:', error);
+        res.status(500).json({ message: 'Error deleting shift', error: error.message });
     }
 };
 
@@ -293,6 +419,41 @@ const getDepartments = async (req, res) => {
     }
 };
 
+const updateDepartment = async (req, res) => {
+    try {
+        const { id } = req.params;
+        const { name } = req.body;
+        if (!name || !name.trim()) {
+            return res.status(400).json({ message: 'Department name is required' });
+        }
+
+        const updated = await Organization.updateDepartment(id, req.body);
+        if (!updated) {
+            return res.status(404).json({ message: 'Department not found' });
+        }
+        res.status(200).json({ message: 'Department updated successfully across the database', department: updated });
+    } catch (error) {
+        console.error('Error in updateDepartment:', error);
+        res.status(500).json({ message: 'Error updating department', error: error.message });
+    }
+};
+
+const deleteDepartment = async (req, res) => {
+    try {
+        await deleteOrgEntity({
+            id: req.params.id,
+            label: 'Department',
+            getById: Organization.getDepartmentById,
+            countUsers: Organization.countUsersByDepartment,
+            deleteById: Organization.deleteDepartment,
+            res
+        });
+    } catch (error) {
+        console.error('Error in deleteDepartment:', error);
+        res.status(500).json({ message: 'Error deleting department', error: error.message });
+    }
+};
+
 const getEmploymentTypes = async (req, res) => {
     try {
         const types = await Organization.getAllEmploymentTypes();
@@ -330,12 +491,20 @@ module.exports = {
     setupCompanyDatabase,
     createBranch,
     getBranches,
+    updateBranch,
+    deleteBranch,
     createDesignation,
     getDesignations,
+    updateDesignation,
+    deleteDesignation,
     createShift,
     getShifts,
+    updateShift,
+    deleteShift,
     createDepartment,
     getDepartments,
+    updateDepartment,
+    deleteDepartment,
     getMetadata,
     getEmploymentTypes,
     getWorkLocations
