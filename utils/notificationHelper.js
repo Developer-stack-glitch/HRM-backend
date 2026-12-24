@@ -1,5 +1,36 @@
 const Notification = require('../models/notificationModel');
 
+const ADMIN_ROLES = ['admin', 'superadmin', 'hr executive'];
+
+/**
+ * Emit a lightweight real-time event (no DB record, no sound/toast)
+ * @param {Object} io - Socket.io instance
+ * @param {String} event - Event name
+ * @param {Object} payload - Event payload
+ * @param {Object} targets - { user_id, role }
+ */
+const emitRealtimeEvent = (io, event, payload, targets = {}) => {
+    if (!io || !event) return;
+    const { user_id, role } = targets;
+    let emitter = null;
+
+    if (user_id) {
+        emitter = (emitter || io).to(`user_${user_id}`);
+    }
+    if (role) {
+        const roleNorm = String(role).toLowerCase().trim();
+        if (roleNorm === 'admin') {
+            emitter = ADMIN_ROLES.reduce((acc, r) => acc.to(`role_${r}`), emitter || io);
+        } else {
+            emitter = (emitter || io).to(`role_${roleNorm}`);
+        }
+    }
+
+    if (emitter) {
+        emitter.emit(event, payload);
+    }
+};
+
 /**
  * Send a notification to a specific user or role
  * @param {Object} io - Socket.io instance
@@ -8,11 +39,12 @@ const Notification = require('../models/notificationModel');
 const sendNotification = async (io, data) => {
     try {
         const { user_id, role, type, title, message, extra_data } = data;
+        const roleNorm = role ? String(role).toLowerCase().trim() : null;
 
         // Save to database
         const notificationId = await Notification.create({
             user_id,
-            role,
+            role: roleNorm,
             type,
             title,
             message,
@@ -21,12 +53,12 @@ const sendNotification = async (io, data) => {
 
         const notification = {
             id: notificationId,
-            user_id,
-            role,
+            user_id: user_id || null,
+            role: roleNorm,
             type,
             title,
             message,
-            data: extra_data,
+            data: extra_data || null,
             is_read: false,
             created_at: new Date()
         };
@@ -41,11 +73,13 @@ const sendNotification = async (io, data) => {
             }
         }
 
-        // Emit via Socket.io
-        if (user_id) {
-            io.to(`user_${user_id}`).emit('notification', notification);
+        // Emit via Socket.io (chained rooms prevent duplicate delivery to users in multiple rooms)
+        if (io) {
+            emitRealtimeEvent(io, 'notification', notification, { user_id, role: roleNorm });
+        }
 
-            // Push Notification via FCM
+        // Push Notification via FCM (specific user)
+        if (user_id) {
             try {
                 const admin = require('../Config/firebaseConfig');
                 const { pool } = require('../Config/dbConfig');
@@ -72,26 +106,20 @@ const sendNotification = async (io, data) => {
             }
         }
 
-        if (role) {
-            io.to(`role_${role}`).emit('notification', notification);
-            // If it's for admin, also send to superadmin
-            if (role === 'admin') {
-                io.to(`role_superadmin`).emit('notification', notification);
-            }
-
-            // Push Notification to all users with this role
+        // Push Notification via FCM (role broadcast)
+        if (roleNorm) {
             try {
                 const admin = require('../Config/firebaseConfig');
                 const { pool } = require('../Config/dbConfig');
-                let query = 'SELECT fcm_token FROM users WHERE role = ? AND fcm_token IS NOT NULL';
-                let params = [role];
-                if (role === 'admin') {
-                    query = 'SELECT fcm_token FROM users WHERE (role = ? OR role = ?) AND fcm_token IS NOT NULL';
-                    params = ['admin', 'superadmin'];
+                let query = 'SELECT fcm_token FROM users WHERE LOWER(TRIM(role)) = ? AND fcm_token IS NOT NULL';
+                let params = [roleNorm];
+                if (roleNorm === 'admin') {
+                    query = "SELECT fcm_token FROM users WHERE LOWER(TRIM(role)) IN ('admin', 'superadmin', 'hr executive') AND fcm_token IS NOT NULL";
+                    params = [];
                 }
                 const [rows] = await pool.execute(query, params);
 
-                const tokens = rows.map(r => r.fcm_token).filter(t => t);
+                const tokens = [...new Set(rows.map(r => r.fcm_token).filter(Boolean))];
                 if (tokens.length > 0) {
                     const messagePayload = {
                         notification: {
@@ -119,4 +147,4 @@ const sendNotification = async (io, data) => {
     }
 };
 
-module.exports = { sendNotification };
+module.exports = { sendNotification, emitRealtimeEvent, ADMIN_ROLES };

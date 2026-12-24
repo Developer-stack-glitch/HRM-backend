@@ -126,9 +126,17 @@ const updateStatus = async (req, res) => {
         const caller = req.user;
         const isAdmin = isUserAdmin(caller);
 
+        if (!['Approved', 'Rejected'].includes(status)) {
+            return res.status(400).json({ message: 'Invalid status. Allowed values: Approved, Rejected' });
+        }
+
         const request = await Regularisation.getById(id);
         if (!request) {
             return res.status(404).json({ message: 'Request not found' });
+        }
+
+        if (request.status && request.status !== 'Pending') {
+            return res.status(400).json({ message: `Request has already been ${request.status.toLowerCase()}.` });
         }
 
         // Security: Prevent self-approval
@@ -203,7 +211,7 @@ const updateStatus = async (req, res) => {
         // Send status update notification to the employee
         if (success && status) {
             const io = req.app.get('socketio');
-            const { sendNotification } = require('../utils/notificationHelper');
+            const { sendNotification, emitRealtimeEvent } = require('../utils/notificationHelper');
             const { User } = require('../models/userModel');
             
             // Get manager name for better message
@@ -217,6 +225,14 @@ const updateStatus = async (req, res) => {
                 message: `Your regularisation request for ${request.date} has been ${status.toLowerCase()} by ${managerName}${rejection_reason ? ': ' + rejection_reason : ''}`,
                 extra_data: { requestId: id, status, type: 'regularisation_status_update' }
             });
+
+            if (status === 'Approved') {
+                emitRealtimeEvent(io, 'attendance_updated', {
+                    user_id: request.user_id,
+                    date: formatDateSafe(request.date),
+                    action: 'regularisation_approved'
+                }, { user_id: request.user_id, role: 'admin' });
+            }
         }
 
         res.status(200).json({ message: `Request ${status.toLowerCase()} successfully` });

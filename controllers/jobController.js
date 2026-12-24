@@ -77,7 +77,7 @@ const createJob = async (req, res) => {
 
         // Notify admins about the new job posting
         try {
-            const io = req.app.get('io');
+            const io = req.app.get('socketio');
             await sendNotification(io, {
                 role: 'admin',
                 type: 'job_posted',
@@ -143,7 +143,7 @@ const updateJob = async (req, res) => {
         // If status changed to Closed, notify admins
         if (status && status !== 'Open') {
             try {
-                const io = req.app.get('io');
+                const io = req.app.get('socketio');
                 await sendNotification(io, {
                     role: 'admin',
                     type: 'job_status_changed',

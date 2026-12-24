@@ -25,7 +25,7 @@ const assignShift = async (req, res) => {
 
         await ShiftRoster.assignShift({ user_id, shift_id, roster_date });
         
-        await sendNotification(req.app.get('io'), {
+        await sendNotification(req.app.get('socketio'), {
             user_id: user_id,
             type: 'shift_assigned',
             title: 'New Shift Assigned',
@@ -50,7 +50,7 @@ const bulkAssign = async (req, res) => {
         await ShiftRoster.bulkAssign(user_ids, shift_id, start_date, end_date);
 
         for (const uid of user_ids) {
-            await sendNotification(req.app.get('io'), {
+            await sendNotification(req.app.get('socketio'), {
                 user_id: uid,
                 type: 'shift_assigned',
                 title: 'New Shifts Assigned',

@@ -6,6 +6,11 @@ const createReimbursement = async (req, res) => {
         const { category, title, description, amount, date } = req.body;
         const receipt_url = req.file ? `/uploads/${req.file.filename}` : null;
 
+        const numAmount = Number(amount);
+        if (!Number.isFinite(numAmount) || numAmount <= 0) {
+            return res.status(400).json({ message: 'A valid positive claim amount is required' });
+        }
+
         // Use user id from auth middleware
         const user_id = req.user.id;
 
@@ -14,7 +19,7 @@ const createReimbursement = async (req, res) => {
             category,
             title,
             description,
-            amount,
+            amount: numAmount,
             date,
             receipt_url
         });
@@ -67,11 +72,23 @@ const updateClaimStatus = async (req, res) => {
         const { id } = req.params;
         const { status, comment } = req.body;
 
-        const role = (req.user.role || '').toLowerCase();
-        const isAdmin = role === 'admin' || role === 'superadmin' || role === 'hr executive';
+        const ALLOWED_STATUSES = ['Pending', 'Approved', 'Rejected', 'Paid'];
+        if (!ALLOWED_STATUSES.includes(status)) {
+            return res.status(400).json({ message: `Invalid status. Allowed values: ${ALLOWED_STATUSES.join(', ')}` });
+        }
 
-        if (!isAdmin) {
+        if (!isUserAdmin(req.user)) {
             return res.status(403).json({ message: 'Unauthorized to update status' });
+        }
+
+        const existingClaim = await Reimbursement.getById(id);
+        if (!existingClaim) {
+            return res.status(404).json({ message: 'Claim not found' });
+        }
+
+        // Prevent non-superadmin self-approval
+        if (String(existingClaim.user_id) === String(req.user.id) && String(req.user.role || '').toLowerCase().trim() !== 'superadmin') {
+            return res.status(403).json({ message: 'Forbidden: You cannot approve or reject your own reimbursement claim' });
         }
 
         const affectedRows = await Reimbursement.updateStatus(id, status, comment);

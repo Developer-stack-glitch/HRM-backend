@@ -462,9 +462,10 @@ const syncPunchesToAttendance = async (punches, io = null) => {
                 console.warn('[ADMS] BiometricLog update notice:', bioLogErr.message);
             }
 
-            // Real-time WebSocket emission
+            // Real-time WebSocket emission (deduplicated across admin/superadmin/hr executive)
             if (io) {
-                io.to('role_admin').emit('biometric_punch', {
+                const { emitRealtimeEvent } = require('../utils/notificationHelper');
+                emitRealtimeEvent(io, 'biometric_punch', {
                     user_id: user.id,
                     emp_id: user.emp_id,
                     employee_name: user.employee_name,
@@ -473,13 +474,14 @@ const syncPunchesToAttendance = async (punches, io = null) => {
                     punch_out,
                     status: syncStatus,
                     device_name
-                });
-                io.to(`user_${user.id}`).emit('my_punch', {
+                }, { role: 'admin' });
+                emitRealtimeEvent(io, 'my_punch', {
+                    user_id: user.id,
                     date,
                     punch_in,
                     punch_out,
                     status: syncStatus
-                });
+                }, { user_id: user.id });
             }
         }
     } catch (err) {

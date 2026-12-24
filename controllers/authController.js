@@ -77,6 +77,9 @@ const logoutUser = asyncHandler(async (req, res) => {
     if (req.userToken) {
         revokeToken(req.userToken, req.tokenExp);
     }
+    if (req.user && req.user.id) {
+        await pool.execute('UPDATE users SET fcm_token = NULL WHERE id = ?', [req.user.id]).catch(() => {});
+    }
     res.status(200).json({ success: true, message: 'Logged out successfully' });
 });
 
@@ -216,6 +219,14 @@ const resetPassword = asyncHandler(async (req, res) => {
     }
 
     const normalizedEmail = email.trim().toLowerCase();
+
+    // Enforce the same OTP brute-force lockout as verifyOtp
+    const attemptRecord = otpAttempts.get(normalizedEmail) || { count: 0, lockedUntil: 0 };
+    if (Date.now() < attemptRecord.lockedUntil) {
+        res.status(429);
+        throw new Error('Too many invalid attempts. Please wait 15 minutes or request a new OTP.');
+    }
+
     const hashedOtp = hashOtp(otp);
 
     const [rows] = await pool.execute(
@@ -226,6 +237,16 @@ const resetPassword = asyncHandler(async (req, res) => {
     const user = rows[0];
 
     if (!user) {
+        attemptRecord.count += 1;
+        if (attemptRecord.count >= 5) {
+            attemptRecord.lockedUntil = Date.now() + 15 * 60 * 1000;
+            await pool.execute(
+                'UPDATE users SET reset_token = NULL, reset_token_expiry = NULL WHERE email = ?',
+                [normalizedEmail]
+            );
+        }
+        otpAttempts.set(normalizedEmail, attemptRecord);
+
         res.status(400);
         throw new Error('Invalid or expired OTP');
     }

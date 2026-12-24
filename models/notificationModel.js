@@ -11,16 +11,26 @@ const Notification = {
     },
 
     getUserNotifications: async (userId, role) => {
+        const roleNorm = String(role || 'employee').toLowerCase().trim();
         const [rows] = await pool.execute(
             `SELECT * FROM notifications 
-             WHERE user_id = ? OR role = ? OR (role = 'admin' AND ? IN ('superadmin', 'hr executive'))
+             WHERE user_id = ? OR LOWER(TRIM(role)) = ? OR (LOWER(TRIM(role)) = 'admin' AND ? IN ('admin', 'superadmin', 'hr executive'))
              ORDER BY created_at DESC LIMIT 50`,
-            [userId, role, role]
+            [userId, roleNorm, roleNorm]
         );
         return rows;
     },
 
-    markAsRead: async (id) => {
+    markAsRead: async (id, userId = null, role = null) => {
+        if (userId !== null && role !== null) {
+            const roleNorm = String(role || 'employee').toLowerCase().trim();
+            const [result] = await pool.execute(
+                `UPDATE notifications SET is_read = TRUE 
+                 WHERE id = ? AND (user_id = ? OR LOWER(TRIM(role)) = ? OR (LOWER(TRIM(role)) = 'admin' AND ? IN ('admin', 'superadmin', 'hr executive')))`,
+                [id, userId, roleNorm, roleNorm]
+            );
+            return result.affectedRows;
+        }
         const [result] = await pool.execute(
             'UPDATE notifications SET is_read = TRUE WHERE id = ?',
             [id]
@@ -29,9 +39,11 @@ const Notification = {
     },
 
     markAllAsRead: async (userId, role) => {
+        const roleNorm = String(role || 'employee').toLowerCase().trim();
         const [result] = await pool.execute(
-            'UPDATE notifications SET is_read = TRUE WHERE user_id = ? OR role = ? OR (role = \'admin\' AND ? IN (\'superadmin\', \'hr executive\'))',
-            [userId, role, role]
+            `UPDATE notifications SET is_read = TRUE 
+             WHERE user_id = ? OR LOWER(TRIM(role)) = ? OR (LOWER(TRIM(role)) = 'admin' AND ? IN ('admin', 'superadmin', 'hr executive'))`,
+            [userId, roleNorm, roleNorm]
         );
         return result.affectedRows;
     },

@@ -485,7 +485,7 @@ const payrollRunController = {
                     [payroll_run_id, user_id, reason || '', reason || '']
                 );
                 
-                await sendNotification(req.app.get('io'), {
+                await sendNotification(req.app.get('socketio'), {
                     user_id: user_id,
                     type: 'payroll_hold',
                     title: 'Salary on Hold',
@@ -498,7 +498,7 @@ const payrollRunController = {
                     [payroll_run_id, user_id]
                 );
 
-                await sendNotification(req.app.get('io'), {
+                await sendNotification(req.app.get('socketio'), {
                     user_id: user_id,
                     type: 'payroll_release',
                     title: 'Salary Hold Released',
@@ -1077,7 +1077,7 @@ const payrollRunController = {
             const monthName = payrollRun.payroll_month || new Date(payrollRun.period_start).toLocaleString('default', { month: 'long', year: 'numeric' });
             for (const emp of calculation.payrollEmployees) {
                 if (!holdUserIds.has(emp.user_id)) {
-                    await sendNotification(req.app.get('io'), {
+                    await sendNotification(req.app.get('socketio'), {
                         user_id: emp.user_id,
                         type: 'payroll_processed',
                         title: 'Payslip Available',
@@ -1169,14 +1169,15 @@ const payrollRunController = {
             const { itemId } = req.params;
             const userId = req.user.id;
 
-            // 1. Get payroll item details
+            // 1. Get payroll item details (normalized role check for admin/superadmin/hr executive)
+            const isAdmin = ['admin', 'superadmin', 'hr executive'].includes(String(req.user.role || '').toLowerCase().trim());
             const [itemRows] = await pool.execute(`
                 SELECT pi.*, COALESCE(pi.bank_ac_no, u.bank_ac_no) as bank_ac_no, COALESCE(pi.pf_no, u.pf) as pf_no, pr.period_start, pr.period_end, pr.payroll_month, pr.company_id
                 FROM payroll_items pi
                 JOIN payroll_runs pr ON pi.payroll_run_id = pr.id
                 LEFT JOIN users u ON pi.user_id = u.id
-                WHERE pi.id = ? AND (pi.user_id = ? OR ? = 'admin' OR ? = 'superadmin')
-            `, [itemId, userId, req.user.role, req.user.role]);
+                WHERE pi.id = ? AND (pi.user_id = ? OR ? = 1)
+            `, [itemId, userId, isAdmin ? 1 : 0]);
 
             if (!itemRows || itemRows.length === 0) {
                 return res.status(404).json({ error: 'Payslip not found or unauthorized' });

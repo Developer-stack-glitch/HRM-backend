@@ -36,7 +36,7 @@ const createPolicy = asyncHandler(async (req, res) => {
     });
 
     // Send push notification to all employees about new policy
-    const io = req.app.get('io');
+    const io = req.app.get('socketio');
     await sendNotification(io, {
         role: 'employee',
         type: 'policy_published',
@@ -83,7 +83,7 @@ const updatePolicy = asyncHandler(async (req, res) => {
     await Policy.update(id, dataToUpdate);
 
     // Notify all employees about policy update
-    const io = req.app.get('io');
+    const io = req.app.get('socketio');
     await sendNotification(io, {
         role: 'employee',
         type: 'policy_updated',

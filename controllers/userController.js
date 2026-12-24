@@ -66,6 +66,15 @@ const createUser = async (req, res) => {
             }
         }
 
+        // Security: Prevent non-superadmin from creating a superadmin account
+        if (
+            userData.role &&
+            String(userData.role).toLowerCase().trim() === 'superadmin' &&
+            String(req.user?.role || '').toLowerCase().trim() !== 'superadmin'
+        ) {
+            return res.status(403).json({ message: 'Forbidden: Only Superadmin can assign the Superadmin role.' });
+        }
+
         // 3. Validate mandatory fields
         const mandatoryFields = ['department', 'designation', 'branch', 'shift', 'reporting_manager'];
         for (const field of mandatoryFields) {
@@ -452,6 +461,23 @@ const updateUser = async (req, res) => {
             const [roleRows] = await pool.execute('SELECT role FROM role_permissions WHERE id = ?', [userData.role]);
             if (roleRows.length > 0) {
                 userData.role = roleRows[0].role;
+            }
+        }
+
+        // Security: Enforce superadmin escalation check AFTER resolving numeric role ID
+        if (
+            userData.role &&
+            String(userData.role).toLowerCase().trim() === 'superadmin' &&
+            String(caller.role || '').toLowerCase().trim() !== 'superadmin'
+        ) {
+            return res.status(403).json({ message: 'Forbidden: Only Superadmin can assign the Superadmin role.' });
+        }
+
+        // Security: Enforce password complexity when password is updated
+        if (userData.password) {
+            const pwd = String(userData.password);
+            if (pwd.length < 8 || !/[a-zA-Z]/.test(pwd) || !/[0-9]/.test(pwd)) {
+                return res.status(400).json({ message: 'Password must be at least 8 characters long and contain both letters and numbers.' });
             }
         }
 

@@ -1061,6 +1061,9 @@ exports.getTodayStatus = async (req, res) => {
 
         // Fetch user shift info
         const [users] = await pool.execute('SELECT shift FROM users WHERE id = ?', [userId || null]);
+        if (!users || users.length === 0) {
+            return res.status(404).json({ message: 'User not found' });
+        }
         const [roster] = await pool.execute(
             `SELECT s.name as shift_name FROM shift_roster sr 
              JOIN shifts s ON sr.shift_id = s.id 
@@ -1288,7 +1291,7 @@ exports.webClockIn = async (req, res) => {
 
         const status = 'Present';
         const io = req.app.get('socketio');
-        const { sendNotification } = require('../utils/notificationHelper');
+        const { sendNotification, emitRealtimeEvent } = require('../utils/notificationHelper');
         const userName = req.user.name || req.user.employee_name || 'Employee';
 
         // Record web punch into biometric_punches table
@@ -1323,6 +1326,7 @@ exports.webClockIn = async (req, res) => {
                     message: `${userName} clocked in at ${finalPunchIn}`,
                     extra_data: { user_id, date, type: 'punch_in' }
                 });
+                emitRealtimeEvent(io, 'my_punch', { user_id, date, punch_in: finalPunchIn, punch_out: finalPunchOut, status }, { user_id });
             }
 
             return res.status(200).json({ message: 'Clock-in info updated/interlinked', id: existing[0].id });
@@ -1339,6 +1343,7 @@ exports.webClockIn = async (req, res) => {
                 message: `${userName} clocked in at ${finalPunchIn}`,
                 extra_data: { user_id, date, type: 'punch_in' }
             });
+            emitRealtimeEvent(io, 'my_punch', { user_id, date, punch_in: finalPunchIn, punch_out: finalPunchOut, status }, { user_id });
 
             return res.status(201).json({ message: 'Clocked in successfully', id: result.insertId });
         }
@@ -1431,6 +1436,10 @@ exports.webClockOut = async (req, res) => {
             [punch_in, punch_out, late_punch_in, early_punch_out, late_punch_out, total_hours, status, latitude || null, longitude || null, location || null, attn.id || null]
         );
 
+        const io = req.app.get('socketio');
+        const { emitRealtimeEvent } = require('../utils/notificationHelper');
+        emitRealtimeEvent(io, 'attendance_updated', { user_id, date, punch_in, punch_out, status, action: 'clock_out' }, { user_id, role: 'admin' });
+
         res.json({ message: 'Clocked out successfully and interlinked', status });
     } catch (error) {
         console.error('Error in web clock-out:', error);
@@ -1471,6 +1480,10 @@ exports.startBreak = async (req, res) => {
             'INSERT INTO attendance_breaks (attendance_id, user_id, break_start, latitude, longitude, location) VALUES (?, ?, ?, ?, ?, ?)',
             [attnId || null, user_id || null, break_start, latitude || null, longitude || null, location || null]
         );
+
+        const io = req.app.get('socketio');
+        const { emitRealtimeEvent } = require('../utils/notificationHelper');
+        emitRealtimeEvent(io, 'attendance_updated', { user_id, date, action: 'break_start' }, { user_id, role: 'admin' });
 
         res.status(201).json({ message: 'Break started' });
     } catch (error) {
@@ -1559,6 +1572,10 @@ exports.endBreak = async (req, res) => {
             'UPDATE attendance SET total_break_time = ? WHERE id = ?',
             [totalBreakStr, attnId || null]
         );
+
+        const io = req.app.get('socketio');
+        const { emitRealtimeEvent } = require('../utils/notificationHelper');
+        emitRealtimeEvent(io, 'attendance_updated', { user_id, date, action: 'break_end', duration: durationStr }, { user_id, role: 'admin' });
 
         res.json({ message: 'Break ended', duration: durationStr });
     } catch (error) {
@@ -1909,7 +1926,7 @@ exports.deleteAttendance = async (req, res) => {
     }
 };
 
-const syncBiometricAttendanceInternal = async (fromDate, toDate) => {
+const syncBiometricAttendanceInternal = async (fromDate, toDate, io = null) => {
     const fDate = fromDate || getISTDate();
     const tDate = toDate || getISTDate();
     clearBiometricCache();
@@ -2074,6 +2091,16 @@ const syncBiometricAttendanceInternal = async (fromDate, toDate) => {
         savedCount++;
     }
 
+    if (savedCount > 0 && io) {
+        const { emitRealtimeEvent } = require('../utils/notificationHelper');
+        emitRealtimeEvent(io, 'attendance_updated', {
+            action: 'biometric_sync',
+            fromDate: fDate,
+            toDate: tDate,
+            savedCount
+        }, { role: 'admin' });
+    }
+
     return {
         message: `Sync completed: Saved ${savedCount} records, skipped ${skippedCount} existing.`,
         savedCount,
@@ -2084,7 +2111,8 @@ const syncBiometricAttendanceInternal = async (fromDate, toDate) => {
 exports.syncBiometricLogs = async (req, res) => {
     try {
         const { fromDate, toDate } = req.body;
-        const result = await syncBiometricAttendanceInternal(fromDate, toDate);
+        const io = req.app.get('socketio');
+        const result = await syncBiometricAttendanceInternal(fromDate, toDate, io);
         res.json(result);
     } catch (error) {
         console.error('Sync error:', error);

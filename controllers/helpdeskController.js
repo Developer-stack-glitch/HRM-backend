@@ -225,7 +225,7 @@ const createTicket = async (req, res) => {
 
         // Notify admins about new ticket
         try {
-            const io = req.app.get('io') || req.app.get('socketio');
+            const io = req.app.get('socketio');
             if (io) {
                 const [userRow] = await pool.execute('SELECT name FROM users WHERE id = ?', [effectiveUserId]);
                 const requesterName = userRow[0]?.name || 'An Employee';
@@ -290,7 +290,7 @@ const updateTicketStatus = async (req, res) => {
         // Notify employee if ticket is resolved/updated
         try {
             const [[ticket]] = await pool.execute('SELECT * FROM helpdesk_tickets WHERE id = ?', [id]);
-            const io = req.app.get('io') || req.app.get('socketio');
+            const io = req.app.get('socketio');
             if (ticket && io) {
                 await sendNotification(io, {
                     user_id: ticket.user_id,

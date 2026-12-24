@@ -43,7 +43,7 @@ const updateApplicantStatus = async (req, res) => {
 
         // Notify admins about applicant status change
         try {
-            const io = req.app.get('io');
+            const io = req.app.get('socketio');
             await sendNotification(io, {
                 role: 'admin',
                 type: 'applicant_status_changed',
@@ -90,7 +90,7 @@ const createApplicant = async (req, res) => {
 
         // Notify admins about new applicant
         try {
-            const io = req.app.get('io');
+            const io = req.app.get('socketio');
             await sendNotification(io, {
                 role: 'admin',
                 type: 'new_applicant',
@@ -210,7 +210,7 @@ const scheduleInterview = async (req, res) => {
 
         // Notify admins about the scheduled interview
         try {
-            const io = req.app.get('io');
+            const io = req.app.get('socketio');
             await sendNotification(io, {
                 role: 'admin',
                 type: 'interview_scheduled',
@@ -338,7 +338,7 @@ const sendOfferLetter = async (req, res) => {
 
         // Notify admins about the offer letter
         try {
-            const io = req.app.get('io');
+            const io = req.app.get('socketio');
             await sendNotification(io, {
                 role: 'admin',
                 type: 'offer_sent',

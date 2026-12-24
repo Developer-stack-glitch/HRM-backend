@@ -78,22 +78,34 @@ io.on('connection', async (socket) => {
         console.error('Socket user role lookup error:', e.message);
     }
 
-    // Only allow user to join their own personal notification room
+    const isAdmin = userRole === 'admin' || userRole === 'superadmin' || userRole === 'hr executive';
+    socket.userRole = userRole;
+    socket.isAdmin = isAdmin;
+
+    // Auto-join verified rooms immediately upon authenticated connection
+    socket.join(`user_${socket.userId}`);
+    socket.join(`role_${userRole}`);
+    if (isAdmin) {
+        socket.join('role_admin');
+    }
+
+    // Keep explicit join handlers for backwards compatibility (strictly validated)
     socket.on('join', (userId) => {
         if (String(socket.userId) === String(userId)) {
-            socket.join(`user_${userId}`);
+            socket.join(`user_${socket.userId}`);
         } else {
             console.warn(`[Security] Unauthorized room join attempt: user ${socket.userId} tried to join user_${userId}`);
         }
     });
 
-    // Only allow joining role rooms that match the verified database role
     socket.on('join_role', (requestedRole) => {
         const reqRoleNorm = (requestedRole || '').toLowerCase().trim();
-        const isAdmin = userRole === 'admin' || userRole === 'superadmin' || userRole === 'hr executive';
 
         if (reqRoleNorm === userRole || (isAdmin && reqRoleNorm === 'admin')) {
-            socket.join(`role_${requestedRole}`);
+            socket.join(`role_${reqRoleNorm}`);
+            if (isAdmin) {
+                socket.join('role_admin');
+            }
         } else {
             console.warn(`[Security] Unauthorized role join attempt: user ${socket.userId} (role: ${userRole}) tried to join role_${requestedRole}`);
         }
@@ -164,14 +176,14 @@ pool.getConnection()
             const { syncBiometricAttendanceInternal } = require('./controllers/attendanceController');
             // Initial sync on startup (after 10s delay to allow full initialization)
             setTimeout(() => {
-                syncBiometricAttendanceInternal()
+                syncBiometricAttendanceInternal(undefined, undefined, io)
                     .then(res => console.log('[BiometricAutoSync] Initial sync completed:', res.message))
                     .catch(e => console.warn('[BiometricAutoSync] Startup sync warning:', e.message));
             }, 10000);
 
             // Recurring sync every 5 minutes
             setInterval(() => {
-                syncBiometricAttendanceInternal()
+                syncBiometricAttendanceInternal(undefined, undefined, io)
                     .then(res => console.log('[BiometricAutoSync] Scheduled sync completed:', res.message))
                     .catch(e => console.warn('[BiometricAutoSync] Scheduled sync warning:', e.message));
             }, 5 * 60 * 1000);

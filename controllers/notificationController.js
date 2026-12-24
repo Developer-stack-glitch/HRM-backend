@@ -17,7 +17,10 @@ const getMyNotifications = asyncHandler(async (req, res) => {
  */
 const markRead = asyncHandler(async (req, res) => {
     const { id } = req.params;
-    await Notification.markAsRead(id);
+    const affected = await Notification.markAsRead(id, req.user.id, req.user.role);
+    if (!affected) {
+        return res.status(404).json({ message: 'Notification not found or unauthorized' });
+    }
     res.json({ message: 'Notification marked as read' });
 });
 

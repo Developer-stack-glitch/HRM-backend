@@ -36,6 +36,7 @@ const regularisationController = require('../controllers/regularisationControlle
 const shiftRosterController = require('../controllers/shiftRosterController');
 const incentiveController = require('../controllers/incentiveController');
 const helpdeskController = require('../controllers/helpdeskController');
+const OnlineTestController = require('../controllers/OnlineTestController');
 
 // --- Upload Configurations ---
 const assetUploadFields = [
@@ -333,5 +334,35 @@ router.patch('/helpdesk/:id/status', protect, helpdeskController.updateTicketSta
 router.put('/helpdesk/:id/assign', protect, adminOnly, helpdeskController.assignTicket);
 router.patch('/helpdesk/:id/assign', protect, adminOnly, helpdeskController.assignTicket);
 router.delete('/helpdesk/:id', protect, adminOnly, helpdeskController.deleteTicket);
+
+// --- Online Test / Assessment Routes ---
+router.get('/online-test/dashboard-stats', protect, OnlineTestController.getDashboardStats);
+router.post('/online-test/papers', protect, OnlineTestController.savePaper);
+router.get('/online-test/papers', protect, OnlineTestController.getPapers);
+router.get('/online-test/papers/:paperId', protect, OnlineTestController.getPaperDetails);
+router.put('/online-test/papers/:paperId/status', protect, OnlineTestController.updatePaperStatus);
+router.delete('/online-test/papers/:paperId', protect, OnlineTestController.deletePaper);
+router.post('/online-test/papers/:paperId/duplicate', protect, OnlineTestController.duplicatePaper);
+router.post('/online-test/sections', protect, OnlineTestController.saveSection);
+router.put('/online-test/sections/reorder', protect, OnlineTestController.reorderSections);
+router.delete('/online-test/sections/:sectionId', protect, OnlineTestController.deleteSection);
+router.post('/online-test/questions', protect, OnlineTestController.saveQuestion);
+router.put('/online-test/questions/reorder', protect, OnlineTestController.reorderQuestions);
+router.delete('/online-test/questions/:questionId', protect, OnlineTestController.deleteQuestion);
+router.get('/online-test/available-for-user', protect, OnlineTestController.getAvailablePapersForUser);
+router.post('/online-test/attempts/list', protect, OnlineTestController.getAttempts);
+router.post('/online-test/attempts/export-qa', protect, OnlineTestController.exportAttemptsQA);
+router.get('/online-test/attempts/:attemptId', protect, OnlineTestController.getAttemptDetails);
+router.post('/online-test/attempts/:attemptId/evaluate', protect, OnlineTestController.evaluateAttempt);
+router.post('/online-test/attempts/grant-extra', protect, OnlineTestController.grantExtraAttempt);
+
+// Public / Candidate & Test-Taking Routes (no auth token required)
+router.get('/online-test/public/branches', OnlineTestController.getPublicBranches);
+router.get('/online-test/public/papers', OnlineTestController.getPublicPapers);
+router.get('/online-test/public/paper/:testCode', OnlineTestController.getPaperByTestCode);
+router.post('/online-test/attempts/start', OnlineTestController.startAttempt);
+router.post('/online-test/attempts/save-answer', OnlineTestController.saveAnswer);
+router.post('/online-test/attempts/track-tab-switch', OnlineTestController.trackTabSwitch);
+router.post('/online-test/attempts/submit', OnlineTestController.submitAttempt);
 
 module.exports = router;

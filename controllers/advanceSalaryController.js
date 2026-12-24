@@ -19,6 +19,23 @@ const createAdvanceSalary = async (req, res) => {
         };
 
         const insertId = await AdvanceSalary.create(data);
+
+        // Notify admins about new advance salary request
+        try {
+            const io = req.app.get('socketio');
+            const { sendNotification } = require('../utils/notificationHelper');
+            const userName = req.user.name || req.user.employee_name || 'Employee';
+            await sendNotification(io, {
+                role: 'admin',
+                type: 'payroll_advance_request',
+                title: 'New Advance Salary Request',
+                message: `${userName} requested an advance salary of ₹${numAmount}.`,
+                extra_data: { request_id: insertId, amount: numAmount }
+            });
+        } catch (nErr) {
+            console.error('Advance salary notification error:', nErr);
+        }
+
         res.status(201).json({ message: "Advance salary request submitted", id: insertId });
     } catch (error) {
         res.status(500).json({ message: error.message });
@@ -66,14 +83,41 @@ const updateAdvanceSalaryStatus = async (req, res) => {
         const { status, admin_comments } = req.body;
         const approved_by = req.user.id;
 
-        const role = (req.user.role || '').toLowerCase();
+        const ALLOWED_STATUSES = ['Pending', 'Approved', 'Rejected', 'Paid'];
+        if (!ALLOWED_STATUSES.includes(status)) {
+            return res.status(400).json({ message: `Invalid status. Allowed values: ${ALLOWED_STATUSES.join(', ')}` });
+        }
+
+        const role = (req.user.role || '').toLowerCase().trim();
         if (role !== 'admin' && role !== 'superadmin' && role !== 'hr executive') {
             return res.status(403).json({ message: "Forbidden: Only admins can update status" });
+        }
+
+        const existing = await AdvanceSalary.getById(id);
+        if (!existing) {
+            return res.status(404).json({ message: "Request not found" });
+        }
+
+        if (String(existing.user_id) === String(req.user.id) && role !== 'superadmin') {
+            return res.status(403).json({ message: "Forbidden: You cannot approve or reject your own advance salary request" });
         }
 
         const success = await AdvanceSalary.updateStatus(id, { status, admin_comments, approved_by });
 
         if (success) {
+            try {
+                const io = req.app.get('socketio');
+                const { sendNotification } = require('../utils/notificationHelper');
+                await sendNotification(io, {
+                    user_id: existing.user_id,
+                    type: 'payroll_advance_status',
+                    title: `Advance Salary ${status}`,
+                    message: `Your advance salary request of ₹${existing.amount} has been ${status.toLowerCase()}${admin_comments ? ': ' + admin_comments : ''}.`,
+                    extra_data: { request_id: id, status }
+                });
+            } catch (nErr) {
+                console.error('Advance salary status notification error:', nErr);
+            }
             res.json({ message: `Request ${status.toLowerCase()} successfully` });
         } else {
             res.status(404).json({ message: "Request not found" });
