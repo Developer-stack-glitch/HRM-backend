@@ -1837,7 +1837,7 @@ const OnlineTestModel = {
     const fromJoins = `
       FROM test_attempts a
       INNER JOIN test_papers p ON p.id = a.paper_id
-      LEFT JOIN users u ON CAST(u.id AS CHAR) = a.crm_user_id AND a.participant_type = 'crm_user'
+      LEFT JOIN users u ON CAST(u.id AS CHAR) COLLATE utf8mb4_general_ci = a.crm_user_id COLLATE utf8mb4_general_ci AND a.participant_type = 'crm_user'
       LEFT JOIN branches cb ON cb.id = a.branch_id
       ${whereClause}
     `;
@@ -1951,7 +1951,7 @@ const OnlineTestModel = {
         END AS resolved_branch_name
        FROM test_attempts a
        INNER JOIN test_papers p ON p.id = a.paper_id
-       LEFT JOIN users u ON CAST(u.id AS CHAR) = a.crm_user_id AND a.participant_type = 'crm_user'
+       LEFT JOIN users u ON CAST(u.id AS CHAR) COLLATE utf8mb4_general_ci = a.crm_user_id COLLATE utf8mb4_general_ci AND a.participant_type = 'crm_user'
        LEFT JOIN branches cb ON cb.id = a.branch_id
        WHERE a.id IN (${idPlaceholders})
        ORDER BY FIELD(a.id, ${idPlaceholders})`,
@@ -2128,7 +2128,7 @@ const OnlineTestModel = {
               END AS resolved_branch_name
        FROM test_attempts a
        INNER JOIN test_papers p ON p.id = a.paper_id
-       LEFT JOIN users u ON CAST(u.id AS CHAR) = a.crm_user_id AND a.participant_type = 'crm_user'
+       LEFT JOIN users u ON CAST(u.id AS CHAR) COLLATE utf8mb4_general_ci = a.crm_user_id COLLATE utf8mb4_general_ci AND a.participant_type = 'crm_user'
        LEFT JOIN branches cb ON cb.id = a.branch_id
        WHERE a.id = ?`,
       [attemptId],
