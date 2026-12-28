@@ -327,39 +327,76 @@ const enrichAttendanceRecord = async (record, shift, allLeaves = [], holidays = 
             const punchInMins = getMinutesFromTime(punch_in);
             const punchOutMins = getMinutesFromTime(punch_out);
 
+            // Handle Half-Day Leave: evaluate penalties only against the working half of the shift
+            // instead of charging full-shift late/early penalties on top of the 0.5 base value.
+            let effectiveShiftStart = shiftStart;
+            let effectiveShiftEnd = shiftEnd;
+            let effectiveShiftStartMins = shiftStartMins;
+            let effectiveShiftEndMins = shiftEndMins;
+            const isHalfDayLeave = Boolean(leaveDetail && leaveDetail.is_half_day);
+
+            if (isHalfDayLeave && shiftDurationMins > 0) {
+                const shiftMidMins = shiftStartMins + Math.floor(shiftDurationMins / 2);
+                const midH = String(Math.floor(shiftMidMins / 60)).padStart(2, '0');
+                const midM = String(shiftMidMins % 60).padStart(2, '0');
+                const shiftMidStr = `${midH}:${midM}:00`;
+                const period = String(leaveDetail.half_day_period || '').toLowerCase();
+
+                if (period.includes('morn') || period.includes('first') || period.includes('1st') || period === 'am') {
+                    effectiveShiftStart = shiftMidStr;
+                    effectiveShiftStartMins = shiftMidMins;
+                } else if (period.includes('after') || period.includes('second') || period.includes('2nd') || period === 'pm') {
+                    effectiveShiftEnd = shiftMidStr;
+                    effectiveShiftEndMins = shiftMidMins;
+                } else if (!isPunchOutMissing && punchOutMins <= shiftMidMins + 30) {
+                    // Fallback when half_day_period is missing: worked morning half
+                    effectiveShiftEnd = shiftMidStr;
+                    effectiveShiftEndMins = shiftMidMins;
+                } else if (punchInMins >= shiftMidMins - 30) {
+                    // Fallback when half_day_period is missing: worked afternoon half
+                    effectiveShiftStart = shiftMidStr;
+                    effectiveShiftStartMins = shiftMidMins;
+                }
+            }
+
             const hasStartPermission = dayPermissions.some(p => {
                 const pStart = getMinutesFromTime(p.start_time);
                 const pEnd = getMinutesFromTime(p.end_time);
                 // Permission covers the shift start and extends to or beyond the punch in time
-                return pStart <= shiftStartMins && pEnd >= punchInMins;
+                return pStart <= effectiveShiftStartMins && pEnd >= punchInMins;
             });
 
             const hasEndPermission = dayPermissions.some(p => {
                 const pStart = getMinutesFromTime(p.start_time);
                 const pEnd = getMinutesFromTime(p.end_time);
                 // Permission covers the shift end and starts at or before the punch out time
-                return pEnd >= shiftEndMins && pStart <= punchOutMins;
+                return pEnd >= effectiveShiftEndMins && pStart <= punchOutMins;
             });
 
             // Calculate Late In Penalty (only if no start permission covers it)
-            const isLate = !/^00:00(:00)?$/.test(calculateTimeDiff(punch_in, shiftStart, 'late_in'));
+            const isLate = !/^00:00(:00)?$/.test(calculateTimeDiff(punch_in, effectiveShiftStart, 'late_in'));
+            let waivedByPermission = false;
             if (!hasStartPermission || !isLate) {
-                const lateDeduction = getPenaltyDeduction(punch_in, shiftStart, 'late_in');
+                const lateDeduction = getPenaltyDeduction(punch_in, effectiveShiftStart, 'late_in');
                 totalPenalty += lateDeduction;
                 if (lateDeduction > 0) {
                     late_penalty = formatMinutesToTime(Math.round(lateDeduction * 600));
                 }
+            } else {
+                waivedByPermission = true;
             }
 
             // Calculate Early Out Penalty (only if punched out and no end permission covers it)
             if (!isPunchOutMissing) {
-                const isEarly = !/^00:00(:00)?$/.test(calculateTimeDiff(punch_out, shiftEnd, 'early_out'));
+                const isEarly = !/^00:00(:00)?$/.test(calculateTimeDiff(punch_out, effectiveShiftEnd, 'early_out'));
                 if (!hasEndPermission || !isEarly) {
-                    const earlyDeduction = getPenaltyDeduction(punch_out, shiftEnd, 'early_out');
+                    const earlyDeduction = getPenaltyDeduction(punch_out, effectiveShiftEnd, 'early_out');
                     totalPenalty += earlyDeduction;
                     if (earlyDeduction > 0) {
                         early_penalty = formatMinutesToTime(Math.round(earlyDeduction * 600));
                     }
+                } else {
+                    waivedByPermission = true;
                 }
                 status = 'Present';
             } else {
@@ -376,9 +413,9 @@ const enrichAttendanceRecord = async (record, shift, allLeaves = [], holidays = 
                             working_day_value = 1.0;
                         } else {
                             status = 'Incomplete';
-                            working_day_value = (leaveDetail && leaveDetail.is_half_day) ? 0.5 : 1.0;
-                            if (!punch_out && shiftEnd) {
-                                total_hours = calculateTotalHours(punch_in, shiftEnd);
+                            working_day_value = isHalfDayLeave ? 0.5 : 1.0;
+                            if (!punch_out && effectiveShiftEnd) {
+                                total_hours = calculateTotalHours(punch_in, effectiveShiftEnd);
                             }
                         }
                     }
@@ -388,10 +425,13 @@ const enrichAttendanceRecord = async (record, shift, allLeaves = [], holidays = 
             }
 
             if (status === 'Present' || status === 'Incomplete') {
-                // Permissions waive penalties but the time is still deducted from working value
-                working_day_value = Math.max(0, (leaveDetail && leaveDetail.is_half_day ? 0.5 : 1.0) - totalPenalty - permissionDeduction);
-                if (totalPenalty > 0 || permissionDeduction > 0) {
-                    console.log(`[Deduction] User: ${user_id}, Date: ${recordDateStr}, Penalty: ${totalPenalty}, PermDed: ${permissionDeduction}, Final WDV: ${working_day_value}`);
+                // Only deduct permissionDeduction when a permission actually waived a late/early penalty
+                // so missed hours are never double-counted against both totalPenalty and permissionDeduction.
+                const appliedPermissionDeduction = waivedByPermission ? permissionDeduction : 0;
+                const baseWorkingValue = isHalfDayLeave ? 0.5 : 1.0;
+                working_day_value = Math.max(0, baseWorkingValue - totalPenalty - appliedPermissionDeduction);
+                if (totalPenalty > 0 || appliedPermissionDeduction > 0) {
+                    console.log(`[Deduction] User: ${user_id}, Date: ${recordDateStr}, Base: ${baseWorkingValue}, Penalty: ${totalPenalty}, PermDed: ${appliedPermissionDeduction}, Final WDV: ${working_day_value}`);
                 }
             }
         }
