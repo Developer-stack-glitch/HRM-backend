@@ -259,7 +259,7 @@ const enrichAttendanceRecord = async (record, shift, allLeaves = [], holidays = 
     const shiftEndMins = getMinutesFromTime(shiftEnd);
 
     let permissionDeduction = 0;
-    if (dayPermissions.length > 0 && shiftDurationMins > 0) {
+    if (dayPermissions.length > 0) {
         let totalPermMins = 0;
         dayPermissions.forEach(p => {
             const pStart = getMinutesFromTime(p.start_time);
@@ -375,15 +375,12 @@ const enrichAttendanceRecord = async (record, shift, allLeaves = [], holidays = 
 
             // Calculate Late In Penalty (only if no start permission covers it)
             const isLate = !/^00:00(:00)?$/.test(calculateTimeDiff(punch_in, effectiveShiftStart, 'late_in'));
-            let waivedByPermission = false;
             if (!hasStartPermission || !isLate) {
                 const lateDeduction = getPenaltyDeduction(punch_in, effectiveShiftStart, 'late_in');
                 totalPenalty += lateDeduction;
                 if (lateDeduction > 0) {
                     late_penalty = formatMinutesToTime(Math.round(lateDeduction * 600));
                 }
-            } else {
-                waivedByPermission = true;
             }
 
             // Calculate Early Out Penalty (only if punched out and no end permission covers it)
@@ -395,8 +392,6 @@ const enrichAttendanceRecord = async (record, shift, allLeaves = [], holidays = 
                     if (earlyDeduction > 0) {
                         early_penalty = formatMinutesToTime(Math.round(earlyDeduction * 600));
                     }
-                } else {
-                    waivedByPermission = true;
                 }
                 status = 'Present';
             } else {
@@ -425,13 +420,14 @@ const enrichAttendanceRecord = async (record, shift, allLeaves = [], holidays = 
             }
 
             if (status === 'Present' || status === 'Incomplete') {
-                // Only deduct permissionDeduction when a permission actually waived a late/early penalty
-                // so missed hours are never double-counted against both totalPenalty and permissionDeduction.
-                const appliedPermissionDeduction = waivedByPermission ? permissionDeduction : 0;
+                // Always consider permission deductions (including mid-day permissions).
+                // If both a late/early penalty and a permission apply on the same day,
+                // take only one (the larger of the two) instead of stacking both.
+                const effectiveDeduction = Math.max(totalPenalty, permissionDeduction);
                 const baseWorkingValue = isHalfDayLeave ? 0.5 : 1.0;
-                working_day_value = Math.max(0, baseWorkingValue - totalPenalty - appliedPermissionDeduction);
-                if (totalPenalty > 0 || appliedPermissionDeduction > 0) {
-                    console.log(`[Deduction] User: ${user_id}, Date: ${recordDateStr}, Base: ${baseWorkingValue}, Penalty: ${totalPenalty}, PermDed: ${appliedPermissionDeduction}, Final WDV: ${working_day_value}`);
+                working_day_value = Math.max(0, baseWorkingValue - effectiveDeduction);
+                if (effectiveDeduction > 0) {
+                    console.log(`[Deduction] User: ${user_id}, Date: ${recordDateStr}, Base: ${baseWorkingValue}, Penalty: ${totalPenalty}, PermDed: ${permissionDeduction}, Effective: ${effectiveDeduction}, Final WDV: ${working_day_value}`);
                 }
             }
         }
