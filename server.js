@@ -68,6 +68,30 @@ io.use((socket, next) => {
 
 // Socket.io Connection with Authenticated Room Isolation
 io.on('connection', async (socket) => {
+    // Join user's private room and register listeners immediately (before any await)
+    socket.join(`user_${socket.userId}`);
+
+    // Send targeted celebration pop blast ONLY to the birthday/occasion person(s)
+    socket.on('celebrate_event', ({ recipientIds = [], senderName = 'A colleague' } = {}) => {
+        try {
+            const uniqueIds = [...new Set(
+                (Array.isArray(recipientIds) ? recipientIds : [])
+                    .map((id) => String(id).trim())
+                    .filter(Boolean)
+            )];
+            console.log(`[Celebrate] ${senderName} (user ${socket.userId}) celebrating with users:`, uniqueIds);
+            uniqueIds.forEach((recipientId) => {
+                io.to(`user_${recipientId}`).emit('celebration_blast', {
+                    senderId: String(socket.userId),
+                    senderName: String(senderName || 'A colleague'),
+                    timestamp: Date.now()
+                });
+            });
+        } catch (e) {
+            console.error('Socket celebrate_event error:', e.message);
+        }
+    });
+
     let userRole = 'employee';
     try {
         const [rows] = await pool.execute('SELECT role FROM users WHERE id = ?', [socket.userId]);
@@ -82,8 +106,7 @@ io.on('connection', async (socket) => {
     socket.userRole = userRole;
     socket.isAdmin = isAdmin;
 
-    // Auto-join verified rooms immediately upon authenticated connection
-    socket.join(`user_${socket.userId}`);
+    // Auto-join verified role rooms
     socket.join(`role_${userRole}`);
     if (isAdmin) {
         socket.join('role_admin');
@@ -108,26 +131,6 @@ io.on('connection', async (socket) => {
             }
         } else {
             console.warn(`[Security] Unauthorized role join attempt: user ${socket.userId} (role: ${userRole}) tried to join role_${requestedRole}`);
-        }
-    });
-
-    // Send targeted celebration pop blast ONLY to the birthday/occasion person(s)
-    socket.on('celebrate_event', ({ recipientIds = [], senderName = 'A colleague' } = {}) => {
-        try {
-            const uniqueIds = [...new Set(
-                (Array.isArray(recipientIds) ? recipientIds : [])
-                    .map((id) => String(id).trim())
-                    .filter(Boolean)
-            )];
-            uniqueIds.forEach((recipientId) => {
-                io.to(`user_${recipientId}`).emit('celebration_blast', {
-                    senderId: String(socket.userId),
-                    senderName: String(senderName || 'A colleague'),
-                    timestamp: Date.now()
-                });
-            });
-        } catch (e) {
-            console.error('Socket celebrate_event error:', e.message);
         }
     });
 
