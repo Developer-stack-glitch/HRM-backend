@@ -1194,9 +1194,13 @@ const celebrateMilestone = async (req, res) => {
             'A colleague';
 
         const io = req.app.get('socketio');
+        let onlineRecipients = 0;
         if (io) {
             uniqueIds.forEach((recipientId) => {
-                io.to(`user_${recipientId}`).emit('celebration_blast', {
+                const roomName = `user_${recipientId}`;
+                const roomSize = io.sockets.adapter.rooms.get(roomName)?.size || 0;
+                if (roomSize > 0) onlineRecipients += 1;
+                io.to(roomName).emit('celebration_blast', {
                     senderId: String(req.user?.id || ''),
                     senderName: resolvedSender,
                     timestamp: Date.now()
@@ -1206,7 +1210,8 @@ const celebrateMilestone = async (req, res) => {
 
         res.status(200).json({
             message: 'Celebration wishes sent',
-            count: uniqueIds.length
+            count: uniqueIds.length,
+            onlineRecipients
         });
     } catch (error) {
         console.error('Error sending celebration wishes:', error);
