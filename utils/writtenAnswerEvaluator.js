@@ -825,9 +825,12 @@ function extractKeywordsFromGuideline(guideline = "") {
 
   if (chunks.length >= 2) {
     for (const chunk of chunks) {
+      // Strip numbering, parenthetical descriptions "(...)", and trailing ": explanation"
       const cleanedChunk = chunk
         .replace(/^\d+[.)]\s*/, "")
+        .replace(/\([^)]*\)/g, "")
         .split(":")[0]
+        .replace(/\.+$/, "")
         .trim();
       const norm = normalizeText(cleanedChunk);
       if (!norm) continue;
@@ -842,7 +845,15 @@ function extractKeywordsFromGuideline(guideline = "") {
       seen.add(key);
 
       const terms = [norm];
-      if (coreWords.length >= 2) terms.push(coreWords.join(" "));
+      const coreJoined = coreWords.join(" ");
+      if (coreWords.length >= 2) {
+        terms.push(coreJoined);
+        // Also allow matching the primary head word for "-oriented" / "-learning" / "course" phrases
+        const headWords = coreWords.filter(
+          (w) => !["oriented", "course", "courses", "learning", "program", "training"].includes(w)
+        );
+        if (headWords.length >= 1) terms.push(headWords.join(" "));
+      }
       if (coreWords.length === 1) terms.push(coreWords[0]);
 
       keywords.push({
@@ -916,31 +927,19 @@ function evaluateWrittenAnswer({
   let referenceAnswer = answerGuideline || "";
   let requireCount = null;
 
-  if (bankMatch && (!answerGuideline || !String(answerGuideline).trim())) {
+  // Always prefer the curated ANSWER_KEY_BANK keywords when the question matches,
+  // even if answer_guideline has slightly different wording/parenthetical notes.
+  if (bankMatch) {
     keywords = bankMatch.entry.keywords;
     source = "answer_key_bank";
-    referenceAnswer = bankMatch.entry.answer;
+    referenceAnswer = answerGuideline && String(answerGuideline).trim()
+      ? answerGuideline
+      : bankMatch.entry.answer;
     requireCount = bankMatch.entry.requireCount || null;
   } else if (answerGuideline && String(answerGuideline).trim()) {
-    // If the guideline itself closely matches the bank answer, prefer curated synonyms
-    if (
-      bankMatch &&
-      normalizeText(answerGuideline) === normalizeText(bankMatch.entry.answer)
-    ) {
-      keywords = bankMatch.entry.keywords;
-      source = "answer_key_bank";
-      referenceAnswer = bankMatch.entry.answer;
-      requireCount = bankMatch.entry.requireCount || null;
-    } else {
-      keywords = extractKeywordsFromGuideline(answerGuideline);
-      source = "answer_guideline";
-      referenceAnswer = answerGuideline;
-    }
-  } else if (bankMatch) {
-    keywords = bankMatch.entry.keywords;
-    source = "answer_key_bank";
-    referenceAnswer = bankMatch.entry.answer;
-    requireCount = bankMatch.entry.requireCount || null;
+    keywords = extractKeywordsFromGuideline(answerGuideline);
+    source = "answer_guideline";
+    referenceAnswer = answerGuideline;
   }
 
   // No answer key found anywhere → cannot auto-evaluate

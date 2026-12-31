@@ -1773,6 +1773,18 @@ const OnlineTestModel = {
       );
 
       await connection.commit();
+
+      // Hide auto-evaluated scores/result from the submitting user when immediate results are disabled
+      if (updatedAttempt && Number(updatedAttempt.show_result_immediately) !== 1) {
+        return {
+          ...updatedAttempt,
+          mcq_score: null,
+          written_score: null,
+          obtained_marks: null,
+          percentage: null,
+          result_status: "submitted",
+        };
+      }
       return updatedAttempt;
     } catch (err) {
       await connection.rollback();
@@ -2223,13 +2235,20 @@ const OnlineTestModel = {
           .filter((q) => q.section_id === sec.id)
           .map((q) => {
             if (!authCtx.canManage) {
-              // For regular CRM users viewing their own attempt, hide evaluator guidelines & raw answer key if results are hidden
+              // For regular CRM users viewing their own attempt, hide evaluator guidelines,
+              // auto-evaluation keyword comments, and raw answer keys
               const showKeys =
                 Number(attempt.show_result_immediately) === 1 &&
                 attempt.evaluation_status !== "pending_review";
+              const isAutoEvalComment = /^Auto-evaluated:/i.test(
+                String(q.evaluator_comment || "").trim(),
+              );
               return {
                 ...q,
                 answer_guideline: null,
+                evaluator_comment: isAutoEvalComment
+                  ? null
+                  : q.evaluator_comment,
                 options: (optionsByQ[q.id] || []).map((opt) => ({
                   ...opt,
                   is_correct: showKeys ? opt.is_correct : 0,
