@@ -128,15 +128,17 @@ class Leave {
             conditions.push('(u.employee_name LIKE ? OR l.leave_type LIKE ? OR u.emp_id LIKE ?)');
             params.push(searchPattern, searchPattern, searchPattern);
         }
-        if (startDate && endDate) {
-            conditions.push('((l.start_date <= ? AND l.end_date >= ?) OR (DATE(l.created_at) BETWEEN ? AND ?))');
-            params.push(endDate, startDate, startDate, endDate);
-        } else if (startDate) {
-            conditions.push('(l.end_date >= ? OR DATE(l.created_at) >= ?)');
-            params.push(startDate, startDate);
-        } else if (endDate) {
-            conditions.push('(l.start_date <= ? OR DATE(l.created_at) <= ?)');
-            params.push(endDate, endDate);
+        if (!pending_manager_id) {
+            if (startDate && endDate) {
+                conditions.push('((l.start_date <= ? AND l.end_date >= ?) OR (DATE(l.created_at) BETWEEN ? AND ?))');
+                params.push(endDate, startDate, startDate, endDate);
+            } else if (startDate) {
+                conditions.push('(l.end_date >= ? OR DATE(l.created_at) >= ?)');
+                params.push(startDate, startDate);
+            } else if (endDate) {
+                conditions.push('(l.start_date <= ? OR DATE(l.created_at) <= ?)');
+                params.push(endDate, endDate);
+            }
         }
 
         // New Organization Filters
@@ -214,13 +216,15 @@ class Leave {
             countConditions.push('(u.employee_name LIKE ? OR l.leave_type LIKE ? OR u.emp_id LIKE ?)');
             countQueryParams.push(searchPattern, searchPattern, searchPattern);
         }
-        if (startDate) {
-            countConditions.push('(l.start_date >= ? OR DATE(l.created_at) >= ?)');
-            countQueryParams.push(startDate, startDate);
-        }
-        if (endDate) {
-            countConditions.push('(l.end_date <= ? OR DATE(l.created_at) <= ?)');
-            countQueryParams.push(endDate, endDate);
+        if (!pending_manager_id) {
+            if (startDate) {
+                countConditions.push('(l.start_date >= ? OR DATE(l.created_at) >= ?)');
+                countQueryParams.push(startDate, startDate);
+            }
+            if (endDate) {
+                countConditions.push('(l.end_date <= ? OR DATE(l.created_at) <= ?)');
+                countQueryParams.push(endDate, endDate);
+            }
         }
 
         const countWhere = ' WHERE ' + countConditions.join(' AND ');
@@ -248,26 +252,13 @@ class Leave {
         };
     }
 
-    static async getPendingManagers(filters = {}) {
-        const { startDate, endDate } = filters;
-        const params = [];
+    static async getPendingManagers() {
         const conditions = [
             "u.role != 'superadmin'",
             "l.status = 'Pending'",
             "u.reporting_manager IS NOT NULL",
             "TRIM(u.reporting_manager) != ''"
         ];
-
-        if (startDate && endDate) {
-            conditions.push('((l.start_date <= ? AND l.end_date >= ?) OR (DATE(l.created_at) BETWEEN ? AND ?))');
-            params.push(endDate, startDate, startDate, endDate);
-        } else if (startDate) {
-            conditions.push('(l.end_date >= ? OR DATE(l.created_at) >= ?)');
-            params.push(startDate, startDate);
-        } else if (endDate) {
-            conditions.push('(l.start_date <= ? OR DATE(l.created_at) <= ?)');
-            params.push(endDate, endDate);
-        }
 
         const query = `
             SELECT rm.id,
@@ -282,7 +273,7 @@ class Leave {
             ORDER BY pending_count DESC, rm.employee_name ASC
         `;
 
-        const [rows] = await pool.query(query, params);
+        const [rows] = await pool.query(query);
         return rows;
     }
 
