@@ -111,6 +111,26 @@ io.on('connection', async (socket) => {
         }
     });
 
+    // Send targeted celebration pop blast ONLY to the birthday/occasion person(s)
+    socket.on('celebrate_event', ({ recipientIds = [], senderName = 'A colleague' } = {}) => {
+        try {
+            const uniqueIds = [...new Set(
+                (Array.isArray(recipientIds) ? recipientIds : [])
+                    .map((id) => String(id).trim())
+                    .filter(Boolean)
+            )];
+            uniqueIds.forEach((recipientId) => {
+                io.to(`user_${recipientId}`).emit('celebration_blast', {
+                    senderId: String(socket.userId),
+                    senderName: String(senderName || 'A colleague'),
+                    timestamp: Date.now()
+                });
+            });
+        } catch (e) {
+            console.error('Socket celebrate_event error:', e.message);
+        }
+    });
+
     socket.on('disconnect', () => {});
 });
 

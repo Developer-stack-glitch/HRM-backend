@@ -49,28 +49,12 @@ const OnlineTestModel = {
       return { crmUserId: null, canManage: false };
     }
     const userRow = userRows[0];
-    let canManage = isUserAdmin(userRow);
-
-    if (!canManage && userRow.role) {
-      const [permRows] = await pool.query(
-        `SELECT permissions FROM role_permissions WHERE LOWER(role) = LOWER(?) LIMIT 1`,
-        [userRow.role.trim()],
-      );
-      if (permRows.length > 0) {
-        try {
-          const parsed = JSON.parse(permRows[0].permissions || "[]");
-          if (
-            Array.isArray(parsed) &&
-            (parsed.includes("manage_assessments") ||
-              parsed.includes("assessments"))
-          ) {
-            canManage = true;
-          }
-        } catch {
-          // ignore invalid JSON
-        }
-      }
-    }
+    const normalizedRole = String(userRow.role || "").toLowerCase().trim();
+    const normalizedEmpId = String(userRow.emp_id || "").trim().toUpperCase();
+    const AUTHORIZED_ASSESSMENT_EMP_IDS = ["ACTE181105002"]; // RICHARD ANDREWS S
+    const canManage =
+      normalizedRole === "superadmin" ||
+      AUTHORIZED_ASSESSMENT_EMP_IDS.includes(normalizedEmpId);
 
     return {
       crmUserId: String(userRow.id),

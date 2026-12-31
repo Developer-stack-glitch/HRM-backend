@@ -67,12 +67,16 @@ class Leave {
             departments,
             leave_types,
             reporting_manager,
-            personal_user_id
+            personal_user_id,
+            pending_manager_id
         } = filters;
         const offset = (page - 1) * limit;
 
         let query = `
             SELECT l.*, u.employee_name, u.emp_id, u.designation, u.team_lead, u.role as employee_role, u.reporting_manager,
+                   (SELECT GROUP_CONCAT(rm.employee_name ORDER BY rm.employee_name SEPARATOR ', ')
+                    FROM users rm
+                    WHERE FIND_IN_SET(rm.id, u.reporting_manager) > 0) as reporting_manager_name,
                    d.name as department_name, b.name as branch_name,
                    a.employee_name as approved_by_name
             FROM leaves l 
@@ -114,6 +118,10 @@ class Leave {
         } else if (employee_id) {
             conditions.push('l.employee_id = ?');
             params.push(employee_id);
+        }
+        if (pending_manager_id) {
+            conditions.push('FIND_IN_SET(?, u.reporting_manager) > 0');
+            params.push(pending_manager_id);
         }
         if (search) {
             const searchPattern = `%${search}%`;
@@ -197,6 +205,10 @@ class Leave {
             countConditions.push('l.employee_id = ?');
             countQueryParams.push(employee_id);
         }
+        if (pending_manager_id) {
+            countConditions.push('FIND_IN_SET(?, u.reporting_manager) > 0');
+            countQueryParams.push(pending_manager_id);
+        }
         if (search) {
             const searchPattern = `%${search}%`;
             countConditions.push('(u.employee_name LIKE ? OR l.leave_type LIKE ? OR u.emp_id LIKE ?)');
@@ -234,6 +246,44 @@ class Leave {
                 pending: allCounts[0].pending_count
             }
         };
+    }
+
+    static async getPendingManagers(filters = {}) {
+        const { startDate, endDate } = filters;
+        const params = [];
+        const conditions = [
+            "u.role != 'superadmin'",
+            "l.status = 'Pending'",
+            "u.reporting_manager IS NOT NULL",
+            "TRIM(u.reporting_manager) != ''"
+        ];
+
+        if (startDate && endDate) {
+            conditions.push('((l.start_date <= ? AND l.end_date >= ?) OR (DATE(l.created_at) BETWEEN ? AND ?))');
+            params.push(endDate, startDate, startDate, endDate);
+        } else if (startDate) {
+            conditions.push('(l.end_date >= ? OR DATE(l.created_at) >= ?)');
+            params.push(startDate, startDate);
+        } else if (endDate) {
+            conditions.push('(l.start_date <= ? OR DATE(l.created_at) <= ?)');
+            params.push(endDate, endDate);
+        }
+
+        const query = `
+            SELECT rm.id,
+                   rm.employee_name,
+                   rm.emp_id,
+                   COUNT(DISTINCT l.id) AS pending_count
+            FROM leaves l
+            JOIN users u ON l.employee_id = u.id
+            JOIN users rm ON FIND_IN_SET(rm.id, u.reporting_manager) > 0
+            WHERE ${conditions.join(' AND ')}
+            GROUP BY rm.id, rm.employee_name, rm.emp_id
+            ORDER BY pending_count DESC, rm.employee_name ASC
+        `;
+
+        const [rows] = await pool.query(query, params);
+        return rows;
     }
 
     static async findById(id) {

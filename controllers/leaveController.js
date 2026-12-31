@@ -113,6 +113,17 @@ const createLeave = async (req, res) => {
     }
 };
 
+const getPendingManagers = async (req, res) => {
+    try {
+        const { startDate, endDate } = req.query || {};
+        const managers = await Leave.getPendingManagers({ startDate, endDate });
+        res.status(200).json({ managers });
+    } catch (error) {
+        console.error('Error fetching pending managers:', error);
+        res.status(500).json({ message: 'Error fetching pending managers', error: error.message });
+    }
+};
+
 const getLeaves = async (req, res) => {
     try {
         const filters = { ...req.query };
@@ -412,6 +423,7 @@ const getLeaveBalance = async (req, res) => {
 module.exports = {
     createLeave,
     getLeaves,
+    getPendingManagers,
     updateLeave,
     deleteLeave,
     generateLeaveReport,
