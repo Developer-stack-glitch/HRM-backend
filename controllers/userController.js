@@ -1174,13 +1174,29 @@ const testSmtp = async (req, res) => {
     }
 };
 
+const ensureCelebrationTable = async () => {
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS celebration_blasts (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            recipient_id INT NOT NULL,
+            sender_id INT NULL,
+            sender_name VARCHAR(150) NOT NULL DEFAULT 'A colleague',
+            delivered TINYINT(1) NOT NULL DEFAULT 0,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_recipient_delivered (recipient_id, delivered)
+        )
+    `);
+};
+
 const celebrateMilestone = async (req, res) => {
     try {
+        await ensureCelebrationTable();
+
         const { recipientIds = [], senderName } = req.body || {};
         const uniqueIds = [...new Set(
             (Array.isArray(recipientIds) ? recipientIds : [])
-                .map((id) => String(id).trim())
-                .filter(Boolean)
+                .map((id) => Number(String(id).trim()))
+                .filter((n) => Number.isFinite(n) && n > 0)
         )];
 
         if (!uniqueIds.length) {
@@ -1192,20 +1208,29 @@ const celebrateMilestone = async (req, res) => {
             req.user?.employee_name ||
             req.user?.name ||
             'A colleague';
+        const senderId = Number(req.user?.id) || null;
 
         const io = req.app.get('socketio');
         let onlineRecipients = 0;
-        if (io) {
-            uniqueIds.forEach((recipientId) => {
+
+        for (const recipientId of uniqueIds) {
+            const [insertRes] = await pool.query(
+                `INSERT INTO celebration_blasts (recipient_id, sender_id, sender_name, delivered) VALUES (?, ?, ?, 0)`,
+                [recipientId, senderId, resolvedSender]
+            );
+            const blastId = insertRes.insertId;
+
+            if (io) {
                 const roomName = `user_${recipientId}`;
                 const roomSize = io.sockets.adapter.rooms.get(roomName)?.size || 0;
                 if (roomSize > 0) onlineRecipients += 1;
                 io.to(roomName).emit('celebration_blast', {
-                    senderId: String(req.user?.id || ''),
+                    id: blastId,
+                    senderId: String(senderId || ''),
                     senderName: resolvedSender,
                     timestamp: Date.now()
                 });
-            });
+            }
         }
 
         res.status(200).json({
@@ -1219,6 +1244,40 @@ const celebrateMilestone = async (req, res) => {
     }
 };
 
+const getPendingCelebrations = async (req, res) => {
+    try {
+        await ensureCelebrationTable();
+
+        const userId = Number(req.user?.id);
+        if (!userId) {
+            return res.status(200).json({ blasts: [] });
+        }
+
+        const [rows] = await pool.query(
+            `SELECT id, sender_id, sender_name, created_at
+             FROM celebration_blasts
+             WHERE recipient_id = ? AND delivered = 0
+               AND created_at >= (NOW() - INTERVAL 1 DAY)
+             ORDER BY id ASC
+             LIMIT 10`,
+            [userId]
+        );
+
+        if (rows.length > 0) {
+            const ids = rows.map((r) => r.id);
+            await pool.query(
+                `UPDATE celebration_blasts SET delivered = 1 WHERE id IN (?)`,
+                [ids]
+            );
+        }
+
+        res.status(200).json({ blasts: rows });
+    } catch (error) {
+        console.error('Error fetching pending celebrations:', error);
+        res.status(500).json({ message: 'Error fetching pending celebrations', error: error.message });
+    }
+};
+
 module.exports = {
     createUser,
     getUsers,
@@ -1228,6 +1287,7 @@ module.exports = {
     deleteUser,
     getMilestones,
     celebrateMilestone,
+    getPendingCelebrations,
     getUserAttendance,
     downloadBulkTemplate,
     downloadReferenceIds,

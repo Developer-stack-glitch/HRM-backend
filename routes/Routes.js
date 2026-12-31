@@ -77,6 +77,7 @@ router.get('/users/me', protect, userController.getProfile);
 router.post('/users/', protect, adminOnly, upload.fields(documentFields), userController.createUser);
 router.get('/users/milestones', protect, userController.getMilestones);
 router.post('/users/celebrate', protect, userController.celebrateMilestone);
+router.get('/users/celebrations/pending', protect, userController.getPendingCelebrations);
 router.get('/users/user-attendance', protect, userController.getUserAttendance);
 router.get('/users/bulk-template', protect, adminOnly, userController.downloadBulkTemplate);
 router.get('/users/reference-ids', protect, adminOnly, userController.downloadReferenceIds);
