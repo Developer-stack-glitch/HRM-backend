@@ -1174,6 +1174,46 @@ const testSmtp = async (req, res) => {
     }
 };
 
+const celebrateMilestone = async (req, res) => {
+    try {
+        const { recipientIds = [], senderName } = req.body || {};
+        const uniqueIds = [...new Set(
+            (Array.isArray(recipientIds) ? recipientIds : [])
+                .map((id) => String(id).trim())
+                .filter(Boolean)
+        )];
+
+        if (!uniqueIds.length) {
+            return res.status(400).json({ message: 'No recipient IDs provided' });
+        }
+
+        const resolvedSender =
+            String(senderName || '').trim() ||
+            req.user?.employee_name ||
+            req.user?.name ||
+            'A colleague';
+
+        const io = req.app.get('socketio');
+        if (io) {
+            uniqueIds.forEach((recipientId) => {
+                io.to(`user_${recipientId}`).emit('celebration_blast', {
+                    senderId: String(req.user?.id || ''),
+                    senderName: resolvedSender,
+                    timestamp: Date.now()
+                });
+            });
+        }
+
+        res.status(200).json({
+            message: 'Celebration wishes sent',
+            count: uniqueIds.length
+        });
+    } catch (error) {
+        console.error('Error sending celebration wishes:', error);
+        res.status(500).json({ message: 'Error sending celebration wishes', error: error.message });
+    }
+};
+
 module.exports = {
     createUser,
     getUsers,
@@ -1182,6 +1222,7 @@ module.exports = {
     updateUser,
     deleteUser,
     getMilestones,
+    celebrateMilestone,
     getUserAttendance,
     downloadBulkTemplate,
     downloadReferenceIds,
