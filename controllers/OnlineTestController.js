@@ -448,6 +448,28 @@ const OnlineTestController = {
     }
   },
 
+  autoEvaluateAttempt: async (req, res) => {
+    try {
+      const ctx = await requireManagePermission(req, res);
+      if (!ctx) return;
+      const data = await OnlineTestModel.autoEvaluateAttempt(
+        req.params.attemptId,
+        req.body || {},
+      );
+      res.status(200).send({
+        message: data.saved
+          ? "Written answers auto-evaluated & saved successfully"
+          : "Written answers auto-evaluated successfully",
+        data,
+      });
+    } catch (error) {
+      res.status(400).send({
+        message: error.message || "Error auto-evaluating written answers",
+        details: error.message,
+      });
+    }
+  },
+
   evaluateAttempt: async (req, res) => {
     try {
       const ctx = await requireManagePermission(req, res);

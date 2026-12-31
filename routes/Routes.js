@@ -353,6 +353,7 @@ router.get('/online-test/available-for-user', protect, OnlineTestController.getA
 router.post('/online-test/attempts/list', protect, OnlineTestController.getAttempts);
 router.post('/online-test/attempts/export-qa', protect, OnlineTestController.exportAttemptsQA);
 router.get('/online-test/attempts/:attemptId', protect, OnlineTestController.getAttemptDetails);
+router.post('/online-test/attempts/:attemptId/auto-evaluate', protect, OnlineTestController.autoEvaluateAttempt);
 router.post('/online-test/attempts/:attemptId/evaluate', protect, OnlineTestController.evaluateAttempt);
 router.post('/online-test/attempts/grant-extra', protect, OnlineTestController.grantExtraAttempt);
 

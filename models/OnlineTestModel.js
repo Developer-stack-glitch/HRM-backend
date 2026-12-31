@@ -1,5 +1,6 @@
 const { pool } = require("../Config/dbConfig");
 const { isUserAdmin } = require("../middleware/authMiddleware");
+const { evaluateWrittenAnswer } = require("../utils/writtenAnswerEvaluator");
 
 const getISTDateTime = () => {
   const parts = new Intl.DateTimeFormat("en-GB", {
@@ -1618,9 +1619,11 @@ const OnlineTestModel = {
       );
 
       let mcqScore = 0;
+      let writtenScore = 0;
       let totalMarks = 0;
       let answeredCount = 0;
       let hasWrittenQuestions = false;
+      let hasPendingWritten = false;
 
       for (const ans of allAnswers) {
         const q = questionMap[ans.question_id];
@@ -1659,25 +1662,49 @@ const OnlineTestModel = {
           if (ans.written_answer && String(ans.written_answer).trim() !== "") {
             answeredCount += 1;
           }
-          await connection.query(
-            `UPDATE test_attempt_answers
-             SET max_marks = ?, is_evaluated = 0
-             WHERE id = ?`,
-            [qMarks, ans.id],
-          );
+
+          const evalResult = evaluateWrittenAnswer({
+            questionText: q.question_text,
+            writtenAnswer: ans.written_answer,
+            answerGuideline: q.answer_guideline,
+            maxMarks: qMarks,
+          });
+
+          if (evalResult.auto_evaluated) {
+            writtenScore += Number(evalResult.marks_awarded || 0);
+            await connection.query(
+              `UPDATE test_attempt_answers
+               SET max_marks = ?, marks_awarded = ?, evaluator_comment = ?, is_evaluated = 1
+               WHERE id = ?`,
+              [qMarks, evalResult.marks_awarded, evalResult.evaluator_comment, ans.id],
+            );
+          } else {
+            hasPendingWritten = true;
+            await connection.query(
+              `UPDATE test_attempt_answers
+               SET max_marks = ?, is_evaluated = 0
+               WHERE id = ?`,
+              [qMarks, ans.id],
+            );
+          }
         }
       }
 
-      const obtainedMarks = Math.max(0, Number(mcqScore.toFixed(2)));
+      const finalMcqScore = Math.max(0, Number(mcqScore.toFixed(2)));
+      const finalWrittenScore = Math.max(0, Number(writtenScore.toFixed(2)));
+      const obtainedMarks = Math.max(
+        0,
+        Number((finalMcqScore + finalWrittenScore).toFixed(2)),
+      );
       const percentage =
         totalMarks > 0
           ? Number(((obtainedMarks / totalMarks) * 100).toFixed(2))
           : 0;
 
-      const evaluationStatus = hasWrittenQuestions
+      const evaluationStatus = hasPendingWritten
         ? "pending_review"
         : "auto_evaluated";
-      const resultStatus = hasWrittenQuestions
+      const resultStatus = hasPendingWritten
         ? "pending"
         : percentage >= Number(paper.pass_percentage)
           ? "pass"
@@ -1711,7 +1738,7 @@ const OnlineTestModel = {
              answered_count = ?,
              total_marks = ?,
              mcq_score = ?,
-             written_score = 0,
+             written_score = ?,
              obtained_marks = ?,
              percentage = ?,
              result_status = ?,
@@ -1725,7 +1752,8 @@ const OnlineTestModel = {
           questions.length,
           answeredCount,
           totalMarks,
-          obtainedMarks,
+          finalMcqScore,
+          finalWrittenScore,
           obtainedMarks,
           percentage,
           resultStatus,
@@ -2234,6 +2262,165 @@ const OnlineTestModel = {
       attempt,
       sections: sectionData,
     };
+  },
+
+  // Auto-Evaluate Written Answers using keyword bank / answer_guideline
+  autoEvaluateAttempt: async (attemptId, payload = {}) => {
+    const {
+      save = false,
+      evaluated_by = null,
+      evaluated_by_name = "Auto Evaluator",
+    } = payload;
+
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+
+      const [[attempt]] = await connection.query(
+        `SELECT a.*, p.pass_percentage
+         FROM test_attempts a
+         INNER JOIN test_papers p ON p.id = a.paper_id
+         WHERE a.id = ? FOR UPDATE`,
+        [attemptId],
+      );
+      if (!attempt) throw new Error("Attempt not found");
+
+      const [writtenRows] = await connection.query(
+        `SELECT q.id AS question_id, q.question_text, q.answer_guideline, q.marks,
+                ans.id AS answer_id, ans.written_answer
+         FROM test_questions q
+         LEFT JOIN test_attempt_answers ans
+           ON ans.question_id = q.id AND ans.attempt_id = ?
+         WHERE q.paper_id = ? AND q.question_type = 'written'
+         ORDER BY q.section_id ASC, q.question_order ASC, q.id ASC`,
+        [attemptId, attempt.paper_id],
+      );
+
+      const results = [];
+      let autoEvaluatedCount = 0;
+      let unmatchedCount = 0;
+
+      for (const row of writtenRows) {
+        const evalRes = evaluateWrittenAnswer({
+          questionText: row.question_text,
+          writtenAnswer: row.written_answer,
+          answerGuideline: row.answer_guideline,
+          maxMarks: row.marks,
+        });
+
+        if (evalRes.auto_evaluated) {
+          autoEvaluatedCount += 1;
+        } else {
+          unmatchedCount += 1;
+        }
+
+        results.push({
+          question_id: row.question_id,
+          question_text: row.question_text,
+          ...evalRes,
+        });
+
+        if (save && evalRes.auto_evaluated) {
+          if (row.answer_id) {
+            await connection.query(
+              `UPDATE test_attempt_answers
+               SET marks_awarded = LEAST(GREATEST(?, 0), max_marks),
+                   evaluator_comment = ?,
+                   is_evaluated = 1
+               WHERE id = ?`,
+              [
+                evalRes.marks_awarded,
+                evalRes.evaluator_comment,
+                row.answer_id,
+              ],
+            );
+          }
+        }
+      }
+
+      let updatedAttempt = null;
+      if (save) {
+        const [[scores]] = await connection.query(
+          `SELECT
+            COALESCE(SUM(CASE WHEN question_type = 'mcq' THEN marks_awarded ELSE 0 END), 0) AS mcq_score,
+            COALESCE(SUM(CASE WHEN question_type = 'written' THEN marks_awarded ELSE 0 END), 0) AS written_score,
+            COALESCE(SUM(max_marks), 0) AS total_marks
+           FROM test_attempt_answers
+           WHERE attempt_id = ?`,
+          [attemptId],
+        );
+
+        const mcqScore = Number(scores.mcq_score || 0);
+        const writtenScore = Number(scores.written_score || 0);
+        const totalMarks = Number(
+          scores.total_marks || attempt.total_marks || 0,
+        );
+        const obtainedMarks = Math.max(
+          0,
+          Number((mcqScore + writtenScore).toFixed(2)),
+        );
+        const percentage =
+          totalMarks > 0
+            ? Number(((obtainedMarks / totalMarks) * 100).toFixed(2))
+            : 0;
+        const evaluationStatus =
+          unmatchedCount > 0 ? "pending_review" : "auto_evaluated";
+        const resultStatus =
+          unmatchedCount > 0
+            ? "pending"
+            : percentage >= Number(attempt.pass_percentage)
+              ? "pass"
+              : "fail";
+
+        await connection.query(
+          `UPDATE test_attempts
+           SET mcq_score = ?,
+               written_score = ?,
+               obtained_marks = ?,
+               total_marks = ?,
+               percentage = ?,
+               result_status = ?,
+               evaluation_status = ?,
+               evaluated_by = ?,
+               evaluated_by_name = ?,
+               evaluated_at = ?
+           WHERE id = ?`,
+          [
+            mcqScore,
+            writtenScore,
+            obtainedMarks,
+            totalMarks,
+            percentage,
+            resultStatus,
+            evaluationStatus,
+            evaluated_by || null,
+            evaluated_by_name || "Auto Evaluator",
+            getISTDateTime(),
+            attemptId,
+          ],
+        );
+      }
+
+      await connection.commit();
+      if (save) {
+        updatedAttempt = await OnlineTestModel.getAttemptDetails(attemptId);
+      }
+
+      return {
+        attempt_id: Number(attemptId),
+        saved: Boolean(save),
+        total_written: writtenRows.length,
+        auto_evaluated_count: autoEvaluatedCount,
+        unmatched_count: unmatchedCount,
+        evaluations: results,
+        details: updatedAttempt,
+      };
+    } catch (err) {
+      await connection.rollback();
+      throw err;
+    } finally {
+      connection.release();
+    }
   },
 
   // Evaluate Written Answers & Finalize Attempt Score
